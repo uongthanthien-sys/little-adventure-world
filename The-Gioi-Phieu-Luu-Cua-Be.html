@@ -2,7 +2,9 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bé Phiêu Lưu">
 <meta name="theme-color" content="#7fd0ff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,7 +28,8 @@ body{font-family:'Baloo 2','Nunito',ui-rounded,'Segoe UI Rounded','Arial Rounded
 button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit;padding:0}
 #viewport{position:fixed;inset:0;overflow:hidden}
 #stage{position:absolute;left:50%;top:50%;transform-origin:50% 50%;overflow:hidden;background:#bfe9ff;border-radius:0;box-shadow:0 0 80px rgba(0,0,0,.15)}
-#screens,#overlay{position:absolute;inset:0}
+#overlay{position:absolute;inset:0}
+#screens{position:absolute;left:var(--ox,0px);top:var(--oy,0px);width:1600px;height:900px}
 #overlay{pointer-events:none;z-index:50}
 #overlay>*{pointer-events:auto}
 
@@ -480,6 +483,22 @@ body.is-portrait:not(.rotate-dismissed) #rotate-hint{display:flex}
 .mt-name{color:#4a2c14}
 .pc-text{color:#24160d;font-weight:700}
 .pc-title{font-size:28px}
+
+/* =========================================================
+   LẤP ĐẦY MÀN HÌNH MỌI TỈ LỆ (điện thoại ngang 19.5:9, máy tính bảng 4:3)
+   ========================================================= */
+.screen>.scene-layer{left:calc(-1 * var(--ox,0px));right:calc(-1 * var(--ox,0px));top:calc(-1 * var(--oy,0px));bottom:calc(-1 * var(--oy,0px))}
+.hud,.map-top{left:calc(-1 * var(--ox,0px));right:calc(-1 * var(--ox,0px))}
+.hud{top:calc(-1 * var(--oy,0px))}
+.map-top{top:calc(-1 * var(--oy,0px));bottom:calc(-1 * var(--oy,0px))}
+.btn-pause,.map-top .btn-home{left:calc(26px + var(--sl,0px))}
+.btn-sound,.map-top .btn-chest{left:calc(134px + var(--sl,0px))}
+.map-top .btn-full{left:calc(242px + var(--sl,0px));background:linear-gradient(#7fe07a,#3fb53a);box-shadow:0 7px 0 #2e8a2b,0 12px 18px rgba(0,0,0,.2)}
+.hud-stars{right:calc(28px + var(--sr,0px))}
+.parent-btn{right:calc(26px + var(--sr,0px) - var(--ox,0px));bottom:calc(22px - var(--oy,0px))}
+.map-top .parent-btn{right:calc(26px + var(--sr,0px));bottom:22px}
+.parent-btn.in-pause{right:auto;bottom:auto}
+.caption{bottom:calc(16px - var(--oy,0px))}
 
 </style>
 </head>
@@ -1225,37 +1244,55 @@ window.LAW = window.LAW || {};
   var W = LAW.config.designW, H = LAW.config.designH;
   var scale = 1, stageEl, viewportEl;
 
+  var screensEl, probe;
   St.init = function () {
     viewportEl = document.getElementById('viewport');
     stageEl = document.getElementById('stage');
-    stageEl.style.width = W + 'px';
-    stageEl.style.height = H + 'px';
+    screensEl = document.getElementById('screens');
     St.el = stageEl;
+    // đo vùng an toàn (tai thỏ / camera) khi xoay ngang
+    probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.appendChild(probe);
     St.fit();
     window.addEventListener('resize', St.fit);
-    window.addEventListener('orientationchange', function () { setTimeout(St.fit, 250); });
+    window.addEventListener('orientationchange', function () { setTimeout(St.fit, 250); setTimeout(St.fit, 700); });
+    document.addEventListener('fullscreenchange', function () { setTimeout(St.fit, 100); });
+    document.addEventListener('webkitfullscreenchange', function () { setTimeout(St.fit, 100); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', St.fit);
   };
 
+  /* Sân khấu giãn theo tỉ lệ màn hình: phần nội dung 1600x900 luôn ở giữa,
+     cảnh nền + thanh điều khiển kéo dài ra tận mép (không còn viền đen) */
   St.fit = function () {
-    var vw = window.innerWidth, vh = window.innerHeight;
-    scale = Math.min(vw / W, vh / H);
+    var vw = window.innerWidth, vh = window.innerHeight, ar = vw / vh;
+    var SW = W, SH = H;
+    if (ar > W / H) SW = Math.min(Math.round(H * ar), 2300);
+    else SH = Math.min(Math.round(W / ar), 1400);
+    scale = Math.min(vw / SW, vh / SH);
+    stageEl.style.width = SW + 'px';
+    stageEl.style.height = SH + 'px';
     stageEl.style.transform = 'translate(-50%,-50%) scale(' + scale + ')';
-    // gợi ý xoay ngang khi điện thoại đang dựng đứng
+    var cs = probe ? getComputedStyle(probe) : null;
+    var sl = cs ? parseFloat(cs.paddingLeft) || 0 : 0, sr = cs ? parseFloat(cs.paddingRight) || 0 : 0;
+    var st = stageEl.style;
+    st.setProperty('--ox', ((SW - W) / 2) + 'px');
+    st.setProperty('--oy', ((SH - H) / 2) + 'px');
+    st.setProperty('--sl', (sl / scale) + 'px');
+    st.setProperty('--sr', (sr / scale) + 'px');
     var portrait = vh > vw * 1.05 && vw < 820;
     document.body.classList.toggle('is-portrait', portrait);
   };
 
   St.scale = function () { return scale; };
 
-  /* Đổi toạ độ màn hình (clientX/Y) sang toạ độ sân khấu */
+  /* Đổi toạ độ màn hình (clientX/Y) sang toạ độ nội dung 1600x900 */
   St.toStage = function (cx, cy) {
-    var r = stageEl.getBoundingClientRect();
+    var r = screensEl.getBoundingClientRect();
     return { x: (cx - r.left) / scale, y: (cy - r.top) / scale };
   };
-  /* Hình chữ nhật của phần tử trong toạ độ sân khấu */
   St.rectOf = function (el) {
-    var r = el.getBoundingClientRect(), s = stageEl.getBoundingClientRect();
+    var r = el.getBoundingClientRect(), s = screensEl.getBoundingClientRect();
     return { x: (r.left - s.left) / scale, y: (r.top - s.top) / scale, w: r.width / scale, h: r.height / scale,
       cx: (r.left - s.left + r.width / 2) / scale, cy: (r.top - s.top + r.height / 2) / scale };
   };
@@ -3327,6 +3364,8 @@ LAW.worldById = function (id) { return LAW.worlds.filter(function (w) { return w
     root.querySelector('.play-btn').addEventListener('click', function () {
       if (started) return; started = true;
       LAW.app.unlockAudio();
+      // trên điện thoại/máy tính bảng: tự vào toàn màn hình khi bé bấm Chơi
+      if (LAW.app.isTouchDevice() && LAW.app.canFullscreen() && !LAW.app.isFullscreen()) LAW.app.enterFullscreen();
       LAW.audio.sfx('pop');
       LAW.app.goMap(true);
     });
@@ -3363,6 +3402,7 @@ LAW.worldById = function (id) { return LAW.worlds.filter(function (w) { return w
       '<div class="map-top">' +
         '<button class="hud-btn btn-home" aria-label="Trang chủ"><svg viewBox="0 0 60 60"><path d="M10 30 L30 12 L50 30 V50 H36 V38 H24 V50 H10Z" fill="#fff"/></svg></button>' +
         '<button class="hud-btn btn-chest" aria-label="Phần thưởng"><svg viewBox="0 0 60 60"><rect x="10" y="24" width="40" height="26" rx="4" fill="#ffd233"/><path d="M10 28 a20 14 0 0 1 40 0z" fill="#ffb000"/><rect x="26" y="28" width="8" height="10" rx="2" fill="#8a5a2b"/></svg></button>' +
+        (LAW.app.canFullscreen() ? '<button class="hud-btn btn-full" aria-label="Toàn màn hình"><svg viewBox="0 0 60 60"><path d="M12 24 V12 H24 M36 12 H48 V24 M48 36 V48 H36 M24 48 H12 V36" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '') +
         '<div class="hud-stars"><svg viewBox="0 0 40 40"><path d="M20 2 L25 14 L38 15 L28 24 L31 37 L20 30 L9 37 L12 24 L2 15 L15 14Z" fill="#ffd233" stroke="#e09a00" stroke-width="2"/></svg><span></span></div>' +
         '<button class="parent-btn" aria-label="Dành cho bố mẹ"><svg viewBox="0 0 60 60"><rect x="14" y="26" width="32" height="24" rx="5" fill="#fff"/><path d="M20 26 v-6 a10 10 0 0 1 20 0 v6" stroke="#fff" stroke-width="5" fill="none"/></svg><span>Bố mẹ</span></button>' +
       '</div>';
@@ -3428,6 +3468,8 @@ LAW.worldById = function (id) { return LAW.worlds.filter(function (w) { return w
     }
 
     root.querySelector('.btn-home').addEventListener('click', function () { LAW.audio.sfx('tap'); LAW.app.goHome(); });
+    var fb = root.querySelector('.btn-full');
+    if (fb) fb.addEventListener('click', function () { LAW.audio.sfx('pop'); LAW.app.toggleFullscreen(); });
     root.querySelector('.btn-chest').addEventListener('click', function () { LAW.audio.sfx('pop'); LAW.app.stickerBook(); });
     root.querySelector('.parent-btn').addEventListener('click', function () { LAW.parent.gate(); });
     bobi.el.addEventListener('pointerdown', function () { LAW.audio.sfx('boing'); bobi.play('jump'); say(cur.intro || 'Chạm vào một khu vực để khám phá nhé!').then(function () { bobi.play('wave'); }); });
@@ -3605,6 +3647,26 @@ LAW.worldById = function (id) { return LAW.worlds.filter(function (w) { return w
     LAW.audio.unlock();
     if (!audioUnlocked) { audioUnlocked = true; LAW.voice.unlock(); }
   };
+
+  /* Toàn màn hình + khoá xoay ngang (Android/Chrome). iPhone dùng "Thêm vào MH chính". */
+  A.canFullscreen = function () {
+    var d = document.documentElement;
+    return !!(d.requestFullscreen || d.webkitRequestFullscreen);
+  };
+  A.isFullscreen = function () { return !!(document.fullscreenElement || document.webkitFullscreenElement); };
+  A.enterFullscreen = function () {
+    var d = document.documentElement;
+    try {
+      var p = d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : (d.webkitRequestFullscreen && d.webkitRequestFullscreen());
+      var lock = function () { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} };
+      if (p && p.then) p.then(lock).catch(function () {}); else lock();
+    } catch (e) {}
+  };
+  A.toggleFullscreen = function () {
+    if (A.isFullscreen()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
+    else A.enterFullscreen();
+  };
+  A.isTouchDevice = function () { return window.matchMedia && matchMedia('(pointer:coarse)').matches; };
 
   function show(name, builder, arg) {
     LAW.voice.stop();
