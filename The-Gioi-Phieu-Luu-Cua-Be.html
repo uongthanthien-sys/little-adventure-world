@@ -500,6 +500,15 @@ body.is-portrait:not(.rotate-dismissed) #rotate-hint{display:flex}
 .parent-btn.in-pause{right:auto;bottom:auto}
 .caption{bottom:calc(16px - var(--oy,0px))}
 
+/* Nút loa khi đang phát tiếng kêu: phồng lên + sóng âm lan ra */
+.sound-btn{overflow:visible}
+.sound-btn .ring{position:absolute;inset:-6px;border-radius:50%;border:6px solid #ffb03a;opacity:0;pointer-events:none}
+.sound-btn.playing{animation:soundPlay .5s ease-in-out infinite alternate}
+@keyframes soundPlay{to{transform:translate(-50%,-50%) scale(1.12)}}
+.sound-btn.playing .ring{animation:soundRing 1.1s ease-out infinite}
+.sound-btn.playing .ring.r2{animation-delay:.55s}
+@keyframes soundRing{0%{transform:scale(1);opacity:.9}100%{transform:scale(1.9);opacity:0}}
+
 </style>
 </head>
 <body>
@@ -551,7 +560,8 @@ window.LAW = window.LAW || {};
       cat:      { name: 'Mèo con',   rate: 0.95, pitch: 1.50, color: '#d8782f' },
       elephant: { name: 'Voi con',   rate: 0.88, pitch: 0.90, color: '#5b78a8' },
       duck:     { name: 'Vịt con',   rate: 1.00, pitch: 1.45, color: '#2f8fb3' },
-      parent:   { name: 'Bố mẹ cùng bé', rate: 0.92, pitch: 1.00, color: '#2e8b57' }
+      parent:   { name: 'Bố mẹ cùng bé', rate: 0.92, pitch: 1.00, color: '#2e8b57' },
+      sound:    { name: 'Tiếng kêu', rate: 0.95, pitch: 1.50, color: '#ff8a1a' }   // tiếng con vật trong trò đoán
     },
 
     // Thay hình nhân vật bằng ảnh (PNG/WebP nền trong suốt, tỉ lệ giống khung SVG):
@@ -1207,7 +1217,7 @@ window.LAW = window.LAW || {};
         try { u = new SpeechSynthesisUtterance(line.text); } catch (e) { return silentWait(); }
         u.lang = 'vi-VN';
         if (viVoice) u.voice = viVoice;
-        u.rate = spk.rate; u.pitch = spk.pitch; u.volume = s.voiceVol;
+        u.rate = line.rate || spk.rate; u.pitch = line.pitch || spk.pitch; u.volume = s.voiceVol;
         u.onend = function () { done('done'); };
         u.onerror = function (ev) { if (ev && (ev.error === 'interrupted' || ev.error === 'canceled') && my !== token) return; done('done'); };
         // lưới an toàn: một số trình duyệt không gọi onend
@@ -2389,7 +2399,7 @@ LAW.voiceFiles = {};
           if (opts.anim !== undefined) a.play(opts.anim);
           a.talk(true);
         }
-        var line = { who: who, text: text, id: opts.id || LAW.lineId(text) };
+        var line = { who: who, text: text, id: opts.id || LAW.lineId(text), pitch: opts.pitch, rate: opts.rate };
         ctx.lastLine = line;
         var st = await LAW.voice.say(line);
         if (a) { a.talk(false); if (!opts.keepAnim && opts.anim) a.play(null); if (opts.after) a.setExpr(opts.after); }
@@ -2863,8 +2873,10 @@ LAW.voiceFiles = {};
 
   /* ---------- 6. Nghe tiếng kêu, tìm con vật (Nhóm D) ---------- */
   G.soundGuess = async function (ctx, p) {
+    // p: sound (hiệu ứng), cry (tiếng kêu đọc to, vd 'Meo meo! Meo meo!'), cryPitch, cryRate,
+    //    options, answer, prompt, hint, wrong{kind: câu}, right
     var opts = U.shuffle(p.options);
-    var ps = spread(opts.length, 520, 560, 1040);
+    var ps = spread(opts.length, 540, 560, 1040);
     var d = U.deferred(ctx.run), done = false;
     var cards = opts.map(function (k, i) {
       var c = ctx.prop('<div class="card-inner">' + LAW.art.chars.render(k) + '</div>', ps[i].x, ps[i].y, 280, 'guess-card pop-in', ctx.dom.ui);
@@ -2872,37 +2884,45 @@ LAW.voiceFiles = {};
       c.style.animationDelay = (i * 0.15) + 's';
       return c;
     });
-    var btn = ctx.prop('<svg viewBox="0 0 60 60"><path d="M12 24 h10 l12 -10 v32 l-12 -10 h-10z" fill="#fff"/><path d="M40 22 q7 8 0 16 M45 16 q13 14 0 28" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></svg>', 800, 250, 130, 'sound-btn pop-in', ctx.dom.ui);
-    function play() { retrigger(btn, 'bounce'); LAW.audio.sfx(p.sound); }
+    var btn = ctx.prop('<span class="ring r1"></span><span class="ring r2"></span><svg viewBox="0 0 60 60"><path d="M12 24 h10 l12 -10 v32 l-12 -10 h-10z" fill="#fff"/><path d="M40 22 q7 8 0 16 M45 16 q13 14 0 28" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></svg>', 800, 240, 140, 'sound-btn pop-in', ctx.dom.ui);
+    var playing = false;
+    // phát tiếng kêu: hiệu ứng âm thanh rồi giọng đọc tiếng kêu rõ ràng
+    async function play() {
+      if (playing) return;
+      playing = true; btn.classList.add('playing');
+      try {
+        LAW.audio.sfx(p.sound);
+        await ctx.wait(850);
+        if (p.cry) await ctx.say('sound', p.cry, { pitch: p.cryPitch, rate: p.cryRate });
+        await ctx.wait(200);
+      } finally { playing = false; btn.classList.remove('playing'); }
+    }
+    function playSafe() { play().catch(function () {}); }
     var idle = { reset: function () {}, stop: function () {} };
-    var offBtn = onTap(btn, function () { idle && idle.reset(); play(); });
+    var offBtn = onTap(btn, function () { idle.reset(); playSafe(); });
+    var busy = Promise.resolve();
+    function react(k) {
+      busy = busy.then(async function () {
+        await ctx.say('bobi', (p.wrong && p.wrong[k]) || 'Chưa đúng rồi. Nghe lại nhé!', { expr: 'surprised', after: 'happy' });
+        await play();
+      }).catch(function () {});
+    }
     var offs = cards.map(function (c) {
       return onTap(c, function () {
         if (done) return;
         idle.reset();
         var k = c.dataset.kind;
-        if (k === p.answer) {
-          done = true; LAW.audio.sfx('tap'); d.resolve(c);
-        } else {
-          retrigger(c, 'wiggle'); LAW.audio.sfx('tryagain');
-          react(k);
-        }
+        if (k === p.answer) { done = true; LAW.audio.sfx('tap'); d.resolve(c); }
+        else { retrigger(c, 'wiggle'); LAW.audio.sfx('tryagain'); react(k); }
       });
     });
-    var busy = Promise.resolve();
-    function react(k) {
-      busy = busy.then(async function () {
-        await ctx.say('bobi', (p.wrong && p.wrong[k]) || 'Chưa đúng rồi. Nghe lại nhé!', { expr: 'surprised', after: 'happy' });
-        play();
-      }).catch(function () {});
-    }
     await ctx.say('bobi', p.prompt, { expr: 'surprised', after: 'happy' });
-    play();
+    await play();
+    if (!done) speak(ctx, 'bobi', p.ask || 'Ai kêu thế nhỉ? Bạn nhỏ chạm vào bạn ấy nhé!');
     idle = ctx.idle(async function (n) {
-      play();
-      await ctx.wait(1200);
-      if (n >= 2) { var t = cards.filter(function (c) { return c.dataset.kind === p.answer; })[0]; LAW.fx.hand(center(t)); }
-      await ctx.say('bobi', p.hint || p.prompt);
+      await play();
+      if (n >= 2) { var t = cards.filter(function (c) { return c.dataset.kind === p.answer; })[0]; LAW.fx.hand(center(t)); retrigger(t, 'glow-pulse'); }
+      await ctx.say('bobi', p.hint || p.ask || p.prompt);
     });
     var picked;
     try { picked = await d.promise; } finally { idle.stop(); offs.forEach(function (f) { f(); }); offBtn(); }
@@ -3228,14 +3248,6 @@ LAW.worldById = function (id) { return LAW.worlds.filter(function (w) { return w
           await ctx.say('rabbit', 'Mình muốn mời các bạn đến dự tiệc trong rừng!', { anim: 'hop' });
           await ctx.say('bobi', 'Bạn nhỏ cùng đến dự tiệc nhé! Ai đến đầu tiên nhỉ?', { anim: 'wave' });
 
-          var guests = [
-            { who: 'monkey', sfx: 'monkey', spot: 640, hello: 'Chào các bạn! Mình là khỉ con. Mình đói bụng quá!',
-              items: ['banana', 'fish'], food: 'banana', prompt: 'Bạn khỉ thích ăn chuối. Bạn nhỏ kéo quả chuối cho bạn khỉ nhé!',
-              wrong: { fish: 'Không phải con cá đâu. Mình thích quả chuối màu vàng cơ!' }, thanks: 'Chuối ngon quá! Cảm ơn bạn nhỏ!' },
-            { who: 'chick', sfx: 'chirp', spot: 800, hello: 'Chiếp chiếp! Mình là gà con. Mình thích ăn ngô!',
-              items: ['corn', 'fish'], food: 'corn', prompt: 'Bạn kéo bắp ngô cho bạn gà con nhé!',
-              wrong: { fish: 'Gà con không ăn cá đâu. Mình thích bắp ngô cơ!' }, thanks: 'Chiếp chiếp! Ngô ngon quá!' }
-          ];
           async function feed(gs) {
             var xs = LAW.util.shuffle([560, 860]);
             await ctx.game('dragTo', {
@@ -3248,50 +3260,57 @@ LAW.worldById = function (id) { return LAW.worlds.filter(function (w) { return w
               onEach: async function (ctx) { LAW.audio.sfx(gs.sfx); await ctx.say(gs.who, gs.thanks, { anim: 'jump' }); }
             });
           }
-          for (var g = 0; g < guests.length; g++) {
-            var gs = guests[g];
-            var a = ctx.actor(gs.who, { x: 1760, y: 805 });
+          async function arrive(gs, x) {
+            var a = ctx.actor(gs.who, { x: 1780, y: 805 });
             LAW.audio.sfx(gs.sfx);
-            await a.moveTo(1230, 805, 1500, ctx.run);
+            await a.moveTo(x || 1230, 805, 1500, ctx.run);
             a.flip(true);
-            await ctx.say(gs.who, gs.hello, { anim: 'wave' });
-            await feed(gs);
-            await a.moveTo(gs.spot, 805, 1300, ctx.run);
-            a.flip(false);
+            if (gs.hello) await ctx.say(gs.who, gs.hello, { anim: 'wave' });
+            return a;
           }
+          async function goSpot(a, spot) { await a.moveTo(spot, 805, 1200, ctx.run); a.flip(false); }
 
-          // Nghe tiếng kêu đoán bạn mới (Nhóm D)
+          // 1) Khỉ con đến, bé cho khỉ ăn chuối
+          var monkey = { who: 'monkey', sfx: 'monkey', hello: 'Chào các bạn! Mình là khỉ con. Mình đói bụng quá!',
+            items: ['banana', 'fish'], food: 'banana', prompt: 'Bạn khỉ thích ăn chuối. Bạn nhỏ kéo quả chuối cho bạn khỉ nhé!',
+            wrong: { fish: 'Không phải con cá đâu. Mình thích quả chuối màu vàng cơ!' }, thanks: 'Chuối ngon quá! Cảm ơn bạn nhỏ!' };
+          var mA = await arrive(monkey); await feed(monkey); await goSpot(mA, 640);
+
+          // 2) Nghe tiếng "chíp chíp" đoán gà con (Nhóm D)
           await ctx.say('bobi', 'Có tiếng ai đang đến kìa! Bạn nghe xem ai đang kêu nhé!', { expr: 'surprised', after: 'happy' });
           await ctx.game('soundGuess', {
-            sound: 'trumpet', options: ['elephant', 'cat'], answer: 'elephant',
-            prompt: 'Ai kêu như thế này nhỉ? Bạn nhỏ chạm vào bạn ấy nhé!',
-            hint: 'Bạn voi có cái vòi dài đấy!',
+            sound: 'chirp', cry: 'Chíp chíp! Chíp chíp! Chíp chíp!', cryPitch: 1.95, cryRate: 1.1,
+            options: ['chick', 'cat'], answer: 'chick',
+            prompt: 'Bạn nhỏ nghe này!',
+            ask: 'Ai kêu chíp chíp nhỉ? Bạn nhỏ chạm vào bạn ấy nhé!',
+            hint: 'Bạn gà con màu vàng kêu chíp chíp đấy!',
             wrong: { cat: 'Bạn mèo kêu meo meo cơ. Nghe lại nhé!' },
-            right: 'Đúng rồi! Là bạn voi con!'
+            right: 'Đúng rồi! Gà con kêu chíp chíp!'
           });
-          var ele = ctx.actor('elephant', { x: 1780, y: 815 });
+          var chick = { who: 'chick', sfx: 'chirp', hello: 'Chíp chíp! Mình là gà con. Mình thích ăn ngô!',
+            items: ['corn', 'fish'], food: 'corn', prompt: 'Bạn kéo bắp ngô cho bạn gà con nhé!',
+            wrong: { fish: 'Gà con không ăn cá đâu. Mình thích bắp ngô cơ!' }, thanks: 'Chíp chíp! Ngô ngon quá!' };
+          var cA = await arrive(chick); await feed(chick); await goSpot(cA, 800);
+
+          // 3) Voi con đến dự tiệc
           LAW.audio.sfx('trumpet');
-          await ele.moveTo(1420, 815, 1400, ctx.run);
-          ele.flip(true);
-          await ctx.say('elephant', 'Chào các bạn! Mình là voi con. Cho mình dự tiệc với nhé!', { anim: 'wave' });
+          await ctx.say('bobi', 'Ai đang đến kia nhỉ? A, bạn voi con!', { expr: 'surprised', after: 'happy' });
+          await arrive({ who: 'elephant', sfx: 'trumpet', hello: 'Chào các bạn! Mình là voi con. Cho mình dự tiệc với nhé!' }, 1420);
+
+          // 4) Nghe tiếng "meo meo" đoán mèo con
           await ctx.game('soundGuess', {
-            sound: 'meow', options: ['cat', 'chick'], answer: 'cat',
-            prompt: 'Lại có tiếng kêu nữa! Ai kêu thế nhỉ?',
-            hint: 'Meo meo! Bạn nào kêu meo meo nhỉ?',
-            wrong: { chick: 'Gà con kêu chiếp chiếp cơ. Nghe lại nhé!' },
-            right: 'Đúng rồi! Là bạn mèo con!'
+            sound: 'meow', cry: 'Meo meo! Meo meo! Meo meo!', cryPitch: 1.6, cryRate: 0.85,
+            options: ['cat', 'chick'], answer: 'cat',
+            prompt: 'Lại có tiếng kêu nữa! Bạn nhỏ nghe này!',
+            ask: 'Ai kêu meo meo nhỉ? Bạn nhỏ chạm vào bạn ấy nhé!',
+            hint: 'Bạn mèo kêu meo meo đấy!',
+            wrong: { chick: 'Gà con kêu chíp chíp cơ. Nghe lại nhé!' },
+            right: 'Đúng rồi! Mèo con kêu meo meo!'
           });
-          var cat = { who: 'cat', sfx: 'meow', spot: 960, hello: 'Meo meo! Mình là mèo con. Mình thích ăn cá!',
+          var cat = { who: 'cat', sfx: 'meow', hello: 'Meo meo! Mình là mèo con. Mình thích ăn cá!',
             items: ['fish', 'corn'], food: 'fish', prompt: 'Bạn kéo con cá cho bạn mèo nhé!',
             wrong: { corn: 'Meo! Mình không ăn ngô đâu. Mình thích con cá cơ!' }, thanks: 'Meo meo! Cá ngon quá!' };
-          var catA = ctx.actor('cat', { x: 1760, y: 805 });
-          LAW.audio.sfx('meow');
-          await catA.moveTo(1200, 805, 1400, ctx.run);
-          catA.flip(true);
-          await ctx.say('cat', cat.hello, { anim: 'wave' });
-          await feed(cat);
-          await catA.moveTo(cat.spot, 805, 1100, ctx.run);
-          catA.flip(false);
+          var kA = await arrive(cat, 1200); await feed(cat); await goSpot(kA, 960);
 
           // Bóng bay màu sắc
           await ctx.say('bobi', 'Bữa tiệc cần thật nhiều bóng bay!', { anim: 'wave' });
